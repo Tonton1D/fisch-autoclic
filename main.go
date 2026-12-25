@@ -461,7 +461,7 @@ func proc(h, m, wp, lp uintptr) uintptr {
 		case zMaj:
 			if bloque.Load() {
 				mode.Store(arret)
-				if call(s32, "ShellExecuteW", 0, w("runas"), w(chemin), w("--admin"), 0, 1) > 32 {
+				if call(s32, "ShellExecuteW", 0, uintptr(w("runas")), uintptr(w(chemin)), uintptr(w("--admin")), 0, 1) > 32 {
 					call(u32, "PostQuitMessage", 0)
 				}
 			} else if majPrete.Load() {
@@ -511,17 +511,19 @@ func main() {
 
 	inst := call(k32, "GetModuleHandleW", 0)
 	icone := call(u32, "LoadIconW", inst, 1)
+	classe := w("FischAutoClic")
 	cls := wndClass{proc: syscall.NewCallback(proc), inst: inst, icon: icone, iconSm: icone,
-		cursor: call(u32, "LoadCursorW", 0, 32512), name: w("FischAutoClic")}
+		cursor: call(u32, "LoadCursorW", 0, 32512), name: uintptr(classe)}
 	cls.size = uint32(unsafe.Sizeof(cls))
 	call(u32, "RegisterClassExW", uintptr(unsafe.Pointer(&cls)))
+	runtime.KeepAlive(classe)
 	r := rect{0, 0, int32(math.Round(float64(larg * echelle))), int32(math.Round(float64(haut * echelle)))}
 	const style = 0x00CA0000
 	call(u32, "AdjustWindowRectEx", uintptr(unsafe.Pointer(&r)), style, 0, 0)
-	win = call(u32, "CreateWindowExW", 0, w("FischAutoClic"), w("Fisch AutoClic"), style,
+	win = call(u32, "CreateWindowExW", 0, uintptr(w("FischAutoClic")), uintptr(w("Fisch AutoClic")), style,
 		20, uintptr(bureau.t)+8, uintptr(r.r-r.l), uintptr(r.b-r.t), 0, 0, inst, 0)
 	if win == 0 {
-		call(u32, "MessageBoxW", 0, w("Impossible d'ouvrir la fenêtre."), w("Fisch AutoClic"), 0x10)
+		call(u32, "MessageBoxW", 0, uintptr(w("Impossible d'ouvrir la fenêtre.")), uintptr(w("Fisch AutoClic")), 0x10)
 		return
 	}
 	barre, texteBarre := uint32(0xB5DDF6), uint32(0x3C3412) // BGR : la barre prolonge le ciel (Windows 11)

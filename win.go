@@ -46,6 +46,12 @@ type paintStruct struct {
 
 type rectF struct{ x, y, w, h float32 }
 
+// call appelle une fonction Windows. La directive garde en place, le temps de
+// l'appel, la memoire dont on donne l'adresse : sans elle, Go peut la deplacer et
+// Windows lit ou ecrit a cote. Il faut pour cela ecrire uintptr(...) directement
+// dans les parametres de call, jamais dans une variable avant.
+//
+//go:uintptrescapes
 func call(d *syscall.LazyDLL, nom string, a ...uintptr) uintptr {
 	p := d.NewProc(nom)
 	if p.Find() != nil {
@@ -55,9 +61,10 @@ func call(d *syscall.LazyDLL, nom string, a ...uintptr) uintptr {
 	return r
 }
 
-func w(s string) uintptr {
+// w rend un texte au format Windows, a passer a call sous la forme uintptr(w(s)).
+func w(s string) unsafe.Pointer {
 	p, _ := syscall.UTF16PtrFromString(s)
-	return uintptr(unsafe.Pointer(p))
+	return unsafe.Pointer(p)
 }
 
 func f(v float32) uintptr { return uintptr(math.Float32bits(v)) }
@@ -95,7 +102,7 @@ func police(taille float32, titre bool) uintptr {
 	}
 	var fam, p uintptr
 	for _, n := range noms {
-		if call(gdp, "GdipCreateFontFamilyFromName", w(n), 0, uintptr(unsafe.Pointer(&fam))) == 0 && fam != 0 {
+		if call(gdp, "GdipCreateFontFamilyFromName", uintptr(w(n)), 0, uintptr(unsafe.Pointer(&fam))) == 0 && fam != 0 {
 			break
 		}
 	}
@@ -166,7 +173,7 @@ func (t toile) texte(s string, c uint32, taille float32, titre bool, x, y, l, h 
 	call(gdp, "GdipSetStringFormatLineAlign", fm, 1)
 	b := pinceau(c)
 	r := rectF{x, y, l, h}
-	call(gdp, "GdipDrawString", t.g, w(s), uintptr(0xFFFFFFFF), police(taille, titre), uintptr(unsafe.Pointer(&r)), fm, b)
+	call(gdp, "GdipDrawString", t.g, uintptr(w(s)), uintptr(0xFFFFFFFF), police(taille, titre), uintptr(unsafe.Pointer(&r)), fm, b)
 	call(gdp, "GdipDeleteBrush", b)
 	call(gdp, "GdipDeleteStringFormat", fm)
 }

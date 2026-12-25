@@ -35,15 +35,15 @@ Cette version d'essai n'est pas reliée aux mises à jour : elle ne risque pas d
 - `remontee.go` : repérer la barre de remontée dans l'image
 - `maj.go` : mises à jour depuis GitHub
 - `win.go` : appels Windows et dessin
-- `*_test.go` : tests des deux détections (avec des captures d'écran) et des mises à jour
+- `*_test.go` : tests des deux détections (avec des captures d'écran), des mises à jour et des appels Windows
 - `winres/` et `build.sh` : icône et compilation sous Linux
 
 ## Publier une version
 
 Une fois les modifications envoyées sur `main`, pose une étiquette avec un numéro plus grand que le précédent :
 
-    git tag v1.4.2
-    git push origin v1.4.2
+    git tag v1.4.3
+    git push origin v1.4.3
 
 GitHub lance les tests, fabrique le `.exe` et le publie (`.github/workflows/publier.yml`). Si les tests échouent, rien n'est publié.
 Les applis installées regardent au lancement, puis toutes les 3 heures.
