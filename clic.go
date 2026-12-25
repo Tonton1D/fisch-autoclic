@@ -3,6 +3,7 @@
 package main
 
 import (
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -169,7 +170,7 @@ func vueSure(m int32) bool { // deux images de suite, pour ecarter un hasard
 }
 
 // secouer fait le shake jusqu'a ce que la remontee apparaisse. Rend false si on
-// a coupe ou si rien n'a mordu.
+// a coupe, si rien n'a mordu ou, en mode peche, s'il faut relancer la ligne.
 func secouer(m int32) bool {
 	const pas = 25 * time.Millisecond
 	var total, depuisNav, depuisShake, depuisVue time.Duration
@@ -181,6 +182,7 @@ func secouer(m int32) bool {
 		return dx*dx+dy*dy < 64
 	}
 	auClavier := !souris.Load()
+	var g guet
 	if auClavier {
 		touche(toucheNav)
 	}
@@ -189,8 +191,13 @@ func secouer(m int32) bool {
 		if depuisVue >= 75*time.Millisecond {
 			depuisVue = 0
 			if vueSure(m) {
+				g.signe()
 				return true
 			}
+		}
+		// au clavier on ne cherche pas les boutons : impossible de savoir
+		if m == peche && !auClavier && g.perdue() {
+			return false
 		}
 		if total > attenteMax {
 			finir("Rien n'a mordu en 2 minutes")
@@ -204,6 +211,9 @@ func secouer(m int32) bool {
 				// Un clic a cote annule la ligne : il faut voir le bouton deux fois au
 				// meme endroit, et ne pas recliquer sur celui qui est en train de partir.
 				p, ok := boutonShake(h)
+				if ok {
+					g.signe()
+				}
 				if ok && vuAvant && proche(p, vu) && (depuisClic > 600*time.Millisecond || !proche(p, clique)) &&
 					mode.Load() == m && !remonteeVisible(h) && cliquerSur(h, p) {
 					clique, depuisClic, depuisShake, ok = p, 0, 0, false
@@ -215,13 +225,20 @@ func secouer(m int32) bool {
 			depuisNav = 0
 			touche(toucheNav)
 		}
-		d := time.Since(t) + pas // une pause hors de Roblox ne compte pas
+		d := time.Since(t) + pas
 		if !attendre(m, pas) {
 			return false
 		}
+		if time.Since(t) > 2*time.Second { // une pause hors de Roblox ne compte pas
+			d = pas
+			g.absence()
+		}
+		g.vide += d
 		total, depuisNav, depuisShake, depuisVue, depuisClic = total+d, depuisNav+d, depuisShake+d, depuisVue+d, depuisClic+d
 	}
 }
+
+var rates int // lancers de suite sans remontee (boucle seulement)
 
 // uneBoucle suit une prise du lancer a la remontee.
 func uneBoucle(m int32) {
@@ -256,8 +273,12 @@ func uneBoucle(m int32) {
 
 	etape.Store(eShake)
 	if !secouer(m) {
+		if rates++; rates >= ratesMax && mode.Load() == m {
+			finir("Rien après " + strconv.Itoa(ratesMax) + " lancers : canne en main ?")
+		}
 		return
 	}
+	rates = 0
 
 	etape.Store(eRemontee)
 	sonner()
@@ -296,6 +317,7 @@ func boucle() {
 			continue
 		}
 		etape.Store(eRien)
+		rates = 0
 		time.Sleep(30 * time.Millisecond)
 	}
 }
