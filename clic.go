@@ -34,6 +34,11 @@ const (
 
 	maintienMin, maintienMax = 1, 40 // duree du lancer, en dixiemes de seconde
 
+	relanceMax = 100            // dix secondes
+	uneSeule   = relanceMax + 1 // cran d'apres : ne pas relancer
+
+	ignoreMax = 10 * time.Second // lancers ignores par le jeu avant d'arreter
+
 	attenteMax = 2 * time.Minute // sans touche au bout de ce temps, on arrete
 )
 
@@ -42,7 +47,7 @@ var (
 	etape    atomic.Int32
 	vitesse  atomic.Int32 // shakes par seconde
 	maintien atomic.Int32 // duree d'appui du lancer, en dixiemes de seconde
-	relance  atomic.Int32 // secondes entre une prise et le lancer suivant, 0 = une seule prise
+	relance  atomic.Int32 // dixiemes de seconde entre une prise et le lancer suivant
 	reste    atomic.Int64 // millisecondes avant le prochain lancer
 	tenu     atomic.Int64 // debut de l'appui en cours (UnixMilli), 0 si relache
 	compte   atomic.Int64 // lancers
@@ -127,12 +132,39 @@ func attendre(m int32, d time.Duration) bool {
 	}
 }
 
+// Vus et modifies par la boucle seulement.
+var (
+	objets    []float32 // la barre d'objets quand elle est affichee
+	objetsSur int32     // duree du lancer reussi pendant lequel elle s'est bien cachee, 0 si aucun
+	pris      bool      // elle s'est cachee pendant ce lancer : le jeu l'a accepte
+)
+
+func verifierPris(h uintptr) {
+	if !pris && ressemblance(objets, imageObjets(h)) < objetsCaches {
+		pris = true
+	}
+}
+
+// retenirObjets reprend l'image de reference, qui change avec le decor. Si elle n'a
+// plus rien a voir, l'une des deux est mauvaise : on ne s'y fie plus pour l'instant.
+func retenirObjets(h uintptr) {
+	neuf := imageObjets(h)
+	if ressemblance(objets, neuf) < objetsVisible {
+		objetsSur = 0
+	}
+	objets = neuf
+}
+
 // lancerLigne maintient le clic puis le lache. Rend false si on a coupe ou si
 // Roblox est passe derriere : le clic est alors lache tout de suite.
 func lancerLigne(h uintptr) bool {
 	bas, _, vk := boutons()
 	if !placerSouris(h) {
 		return false
+	}
+	pris = false
+	if objets == nil {
+		retenirObjets(h)
 	}
 	// aller-retour de 1 px : Roblox ignore parfois un clic sans mouvement
 	call(u32, "mouse_event", 1, 1, 0, 0, 0)
@@ -156,7 +188,10 @@ func lancerLigne(h uintptr) bool {
 			controle = true
 			bloque.Store(!enfonce(vk))
 		}
-		p := duree - passe
+		if duree-passe > 60*time.Millisecond {
+			verifierPris(h)
+		}
+		p := duree - time.Since(debut)
 		if p > 20*time.Millisecond {
 			p = 20 * time.Millisecond
 		}
@@ -254,11 +289,25 @@ func uneBoucle(m int32) {
 				return
 			}
 		}
-		for {
+		for ignore := time.Duration(0); ; {
 			etape.Store(eLancer)
-			h := fenetreActive()
-			if h != 0 && lancerLigne(h) {
-				break
+			t := time.Now()
+			if h := fenetreActive(); h != 0 && lancerLigne(h) {
+				for i := 0; i < 5 && !pris; i++ { // un lancer court se voit un peu apres
+					time.Sleep(20 * time.Millisecond)
+					verifierPris(h)
+				}
+				if pris || objetsSur != maintien.Load() {
+					break
+				}
+				if ignore += time.Since(t); ignore > ignoreMax {
+					finir("Lancer ignoré : canne en main ?")
+					return
+				}
+				if !attendre(m, 100*time.Millisecond) {
+					return
+				}
+				continue
 			}
 			if !attendre(m, 300*time.Millisecond) {
 				return
@@ -266,7 +315,13 @@ func uneBoucle(m int32) {
 		}
 		compte.Add(1)
 		etape.Store(eShake)
-		if !attendre(m, time.Second) { // le bouchon tombe a l'eau
+		if !attendre(m, 600*time.Millisecond) { // le bouchon tombe a l'eau
+			return
+		}
+		if h := fenetreActive(); h != 0 && !remonteeVisible(h) {
+			retenirObjets(h)
+		}
+		if !attendre(m, 300*time.Millisecond) {
 			return
 		}
 	}
@@ -279,6 +334,9 @@ func uneBoucle(m int32) {
 		return
 	}
 	rates = 0
+	if d := maintien.Load(); m == peche && pris && d >= 3 { // plus court, on peut la rater
+		objetsSur = d
+	}
 
 	etape.Store(eRemontee)
 	sonner()
@@ -286,25 +344,36 @@ func uneBoucle(m int32) {
 		finir("La remontée a commencé, à toi")
 		return
 	}
-	for absente := 0; absente < 12; { // disparue pendant environ une seconde
-		if !attendre(m, 80*time.Millisecond) {
+	vue := time.Now() // derniere fois que la barre etait la
+	for f := (finPrise{}); ; {
+		if !attendre(m, 40*time.Millisecond) {
 			return
 		}
-		if h := fenetreActive(); h != 0 && remonteeVisible(h) {
-			absente = 0
-		} else if h != 0 {
-			absente++
+		h := fenetreActive()
+		if h == 0 {
+			continue
+		}
+		b := remonteeVisible(h)
+		if b {
+			vue = time.Now()
+		}
+		if f.finie(b, ressemblance(objets, imageObjets(h))) {
+			break
 		}
 	}
 	s := relance.Load()
-	if s == 0 {
+	if s == uneSeule {
 		finir("Prise terminée")
 		return
 	}
 	etape.Store(ePause)
-	for r := int64(s) * 1000; r > 0; r -= 100 {
-		reste.Store(r)
-		if !attendre(m, 100*time.Millisecond) {
+	for {
+		r := time.Duration(s)*100*time.Millisecond - time.Since(vue)
+		if r <= 0 {
+			return
+		}
+		reste.Store(r.Milliseconds())
+		if !attendre(m, min(r, 100*time.Millisecond)) {
 			return
 		}
 	}

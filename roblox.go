@@ -202,6 +202,14 @@ func remonteeVisible(h uintptr) bool {
 	return voitRemontee(capturer(x, y, w1, h1), int(w1), int(h1))
 }
 
+// imageObjets rend l'empreinte de la barre d'objets a l'ecran.
+func imageObjets(h uintptr) []float32 {
+	o, l, ht := zoneJeu(h)
+	x, y := o.x+int32(float64(l)*objetsX0), o.y+int32(float64(ht)*objetsY0)
+	w1, h1 := int32(float64(l)*(objetsX1-objetsX0)), int32(float64(ht)*(objetsY1-objetsY0))
+	return empreinte(capturer(x, y, w1, h1), int(w1), int(h1), int(ht)/400+1)
+}
+
 // boutonShake rend la place du bouton SHAKE a l'ecran.
 func boutonShake(h uintptr) (point, bool) {
 	o, l, ht := zoneJeu(h)

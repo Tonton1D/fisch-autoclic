@@ -30,6 +30,7 @@ Cette version d'essai n'est pas reliée aux mises à jour : elle ne risque pas d
 
 - `main.go` : la fenêtre, les boutons, les réglages
 - `clic.go` : le déroulé de la pêche (lancer, shake, remontée, relance)
+- `objets.go` : suivre la barre d'objets pour voir vite la fin de la prise et les lancers ignorés
 - `guet.go` : savoir quand la ligne n'est plus à l'eau et qu'il faut relancer
 - `roblox.go` : trouver Roblox, le mettre devant, placer la souris, copier l'écran
 - `shake.go` : repérer le bouton SHAKE dans l'image
@@ -43,8 +44,8 @@ Cette version d'essai n'est pas reliée aux mises à jour : elle ne risque pas d
 
 Une fois les modifications envoyées sur `main`, pose une étiquette avec un numéro plus grand que le précédent :
 
-    git tag v1.4.5
-    git push origin v1.4.5
+    git tag v1.4.6
+    git push origin v1.4.6
 
 GitHub lance les tests, fabrique le `.exe` et le publie (`.github/workflows/publier.yml`). Si les tests échouent, rien n'est publié.
 Les applis installées regardent au lancement, puis toutes les 3 heures.

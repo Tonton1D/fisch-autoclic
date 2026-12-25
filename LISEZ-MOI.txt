@@ -24,6 +24,8 @@ Ne réduis pas Roblox dans la barre des tâches.
 SI ÇA NE MARCHE PAS
 - Rien ne se passe : clic droit sur l'appli > Exécuter en tant qu'administrateur.
 - Le lancer tombe mal : change "Maintien du lancer".
+- La ligne ne repart pas après une prise : augmente un peu "Relancer". Tout à
+  gauche, elle repart direct ; tout à droite, elle ne repart pas.
 - Les SHAKE ne sont pas cliqués : coupe "Shake à la souris" pour passer au
   clavier, et active "UI Navigation Toggle" dans Roblox (Échap > Settings).
 

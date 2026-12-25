@@ -61,8 +61,9 @@ const (
 )
 
 type reglages struct {
-	Vitesse, Maintien, Pause    int32
+	Vitesse, Maintien, Relance  int32
 	Souris, Retour, Son, Devant bool
+	Pause                       int32 `json:",omitempty"` // avant la 1.4.5 : en secondes, 0 = une seule prise
 }
 
 func fichierReglages() string {
@@ -71,13 +72,18 @@ func fichierReglages() string {
 }
 
 func charger() {
-	r := reglages{10, 20, 3, true, true, true, true}
+	r := reglages{Vitesse: 10, Maintien: 20, Relance: -1, Souris: true, Retour: true, Son: true, Devant: true, Pause: 3}
 	if b, err := os.ReadFile(fichierReglages()); err == nil {
 		json.Unmarshal(b, &r)
 	}
 	vitesse.Store(borner(r.Vitesse, 1, 20))
 	maintien.Store(borner(r.Maintien, maintienMin, maintienMax))
-	relance.Store(borner(r.Pause, 0, 15))
+	if r.Relance < 0 {
+		if r.Relance = borner(r.Pause*10, 0, relanceMax); r.Pause == 0 {
+			r.Relance = uneSeule
+		}
+	}
+	relance.Store(borner(r.Relance, 0, uneSeule))
 	souris.Store(r.Souris)
 	retour.Store(r.Retour)
 	son.Store(r.Son)
@@ -85,7 +91,8 @@ func charger() {
 }
 
 func sauver() {
-	b, _ := json.Marshal(reglages{vitesse.Load(), maintien.Load(), relance.Load(), souris.Load(), retour.Load(), son.Load(), topmost})
+	b, _ := json.Marshal(reglages{Vitesse: vitesse.Load(), Maintien: maintien.Load(), Relance: relance.Load(),
+		Souris: souris.Load(), Retour: retour.Load(), Son: son.Load(), Devant: topmost})
 	os.MkdirAll(filepath.Dir(fichierReglages()), 0o755)
 	os.WriteFile(fichierReglages(), b, 0o644)
 }
@@ -252,11 +259,13 @@ func dessiner(t toile) {
 
 	mt, rl, v := maintien.Load(), relance.Load(), vitesse.Load()
 	t.curseur("Maintien du lancer", secondes(mt), float32(mt-maintienMin)/(maintienMax-maintienMin), 328)
-	val := "Une seule prise"
-	if rl > 0 {
-		val = strconv.Itoa(int(rl)) + " s après la prise"
+	val := secondes(rl) + " après la prise"
+	if rl == 0 {
+		val = "Direct"
+	} else if rl == uneSeule {
+		val = "Une seule prise"
 	}
-	t.curseur("Relancer", val, float32(rl)/15, 378)
+	t.curseur("Relancer", val, float32(rl)/uneSeule, 378)
 	t.curseur("Vitesse du shake", strconv.Itoa(int(v))+" par seconde", float32(v-1)/19, 428)
 
 	for i, o := range []struct {
@@ -343,7 +352,7 @@ func glisser(x float32) {
 	case zMaintien:
 		maintien.Store(maintienMin + int32(math.Round(p*(maintienMax-maintienMin))))
 	case zRelance:
-		relance.Store(int32(math.Round(p * 15)))
+		relance.Store(int32(math.Round(p * uneSeule)))
 	case zVitesse:
 		vitesse.Store(1 + int32(math.Round(p*19)))
 	}
@@ -355,7 +364,7 @@ func decaler(d int32) {
 	case zMaintien:
 		maintien.Store(borner(maintien.Load()+d, maintienMin, maintienMax))
 	case zRelance:
-		relance.Store(borner(relance.Load()+d, 0, 15))
+		relance.Store(borner(relance.Load()+d, 0, uneSeule))
 	case zVitesse:
 		vitesse.Store(borner(vitesse.Load()+d, 1, 20))
 	}
