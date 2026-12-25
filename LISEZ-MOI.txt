@@ -11,8 +11,9 @@ F6 : pêche on/off
 F7 : shake seul (tu lances la ligne toi-même, il clique sur les SHAKE)
 F8 : quitter
 
-En haut, l'appli compte tes lancers et tes Grandpa Horseshoe Crab depuis son
-ouverture. Ne cache pas le message "You just caught..." en bas de l'écran.
+En haut, l'appli compte tes lancers depuis son ouverture, et le total de tes
+Grandpa Horseshoe Crab, gardé même quand tu la fermes.
+Ne cache pas le message "You just caught..." en bas de l'écran.
 
 L'appli n'appuie sur aucune touche du clavier. Pendant le shake, ne bouge pas
 la souris.

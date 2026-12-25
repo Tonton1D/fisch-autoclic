@@ -1,8 +1,12 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 const poissonSuivi = "Grandpa Horseshoe Crab"
@@ -15,10 +19,47 @@ const (
 
 var (
 	suiviPret atomic.Bool  // Windows sait lire du texte
-	poissons  atomic.Int64 // prises du poisson suivi
+	poissons  atomic.Int64 // total des prises du poisson suivi, garde sur le disque
 	remontees atomic.Int64 // remontees commencees
 	suiviFin  atomic.Int64 // UnixMilli : on lit encore l'ecran jusque-la apres l'arret
 )
+
+// lirePrises rend le nombre de prises par poisson, vide si le fichier manque ou est abime.
+func lirePrises(fichier string) map[string]int64 {
+	p := map[string]int64{}
+	if b, err := os.ReadFile(fichier); err == nil && json.Unmarshal(b, &p) != nil || p == nil {
+		p = map[string]int64{}
+	}
+	return p
+}
+
+// ajouterPrise compte une prise de plus, l'enregistre et rend le nouveau total. connu est
+// le total deja affiche : il sert si le fichier a disparu ou n'a pas pu etre ecrit avant.
+func ajouterPrise(fichier string, connu int64) int64 {
+	p := lirePrises(fichier)
+	n := max(p[poissonSuivi], connu) + 1
+	p[poissonSuivi] = n
+	b, _ := json.Marshal(p)
+	os.MkdirAll(filepath.Dir(fichier), 0o755)
+	// jamais de fichier a moitie ecrit : on ecrit a cote, puis on remplace
+	for essai := 0; essai < 5 && !ecrire(fichier, b); essai++ {
+		time.Sleep(50 * time.Millisecond) // un antivirus peut le tenir un instant
+	}
+	return n
+}
+
+func ecrire(fichier string, b []byte) bool {
+	f, err := os.Create(fichier + ".new")
+	if err != nil {
+		return false
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	f.Close()
+	return err == nil && os.Rename(fichier+".new", fichier) == nil
+}
 
 // ecart rend le nombre de fautes entre mot et le passage de texte qui lui ressemble
 // le plus. Seules les lettres comptent.

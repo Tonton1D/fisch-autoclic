@@ -143,7 +143,7 @@ func suivre() {
 			continue
 		}
 		if h := call(u32, "GetForegroundWindow"); estRoblox(h) && s.voir(l.texteMessage(h), remontees.Load()) {
-			poissons.Add(1)
+			poissons.Store(ajouterPrise(fichierPoissons(), poissons.Load()))
 		}
 	}
 }

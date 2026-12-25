@@ -71,6 +71,10 @@ func fichierReglages() string {
 	return filepath.Join(d, "FischAutoClic", "reglages.json")
 }
 
+func fichierPoissons() string {
+	return filepath.Join(filepath.Dir(fichierReglages()), "poissons.json")
+}
+
 func charger() {
 	r := reglages{Vitesse: 10, Maintien: 20, Relance: -1, Souris: true, Retour: true, Son: true, Devant: true, Pause: 3}
 	if b, err := os.ReadFile(fichierReglages()); err == nil {
@@ -88,6 +92,7 @@ func charger() {
 	retour.Store(r.Retour)
 	son.Store(r.Son)
 	topmost = r.Devant
+	poissons.Store(max(lirePrises(fichierPoissons())[poissonSuivi], 0))
 }
 
 func sauver() {
@@ -252,7 +257,7 @@ func dessiner(t toile) {
 	t.texte(sous, encre2, 14, false, 20, 66, 270, 22, gauche)
 	if n, p := compte.Load(), poissons.Load(); n > 0 || p > 0 {
 		bilan := milliers(n) + map[bool]string{true: " lancer", false: " lancers"}[n <= 1]
-		if suiviPret.Load() {
+		if p > 0 || suiviPret.Load() {
 			bilan += "  ·  " + milliers(p) + " " + poissonSuivi
 		} else {
 			bilan += " depuis l'ouverture"

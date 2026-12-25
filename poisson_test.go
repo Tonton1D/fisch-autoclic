@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestEcart(t *testing.T) {
 	for texte, oui := range map[string]bool{
@@ -71,5 +75,39 @@ func TestSuivi(t *testing.T) {
 		if n != c.veut {
 			t.Errorf("%s : %d au lieu de %d", nom, n, c.veut)
 		}
+	}
+}
+
+func TestTotalGarde(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "FischAutoClic", "poissons.json")
+	veut := func(quoi string, got, n int64) {
+		t.Helper()
+		if got != n {
+			t.Errorf("%s : %d au lieu de %d", quoi, got, n)
+		}
+	}
+	ouvrir := func() int64 { return lirePrises(f)[poissonSuivi] }
+
+	veut("premiere ouverture", ouvrir(), 0)
+	veut("premiere prise", ajouterPrise(f, 0), 1)
+	veut("deuxieme prise", ajouterPrise(f, 1), 2)
+	veut("reouverture", ouvrir(), 2)
+	veut("prise d'une autre fenetre de l'appli", ajouterPrise(f, 0), 3)
+
+	os.WriteFile(f, []byte(`{"Autre poisson":7,"`+poissonSuivi+`":3}`), 0o644)
+	veut("avec un autre poisson", ajouterPrise(f, 3), 4)
+	veut("autre poisson garde", lirePrises(f)["Autre poisson"], 7)
+
+	for _, abime := range []string{"", "null", "{\"Gran", "\x00\x00\x00", "[1]", `{"` + poissonSuivi + `":"x"}`} {
+		os.WriteFile(f, []byte(abime), 0o644)
+		veut("fichier abime "+abime, ouvrir(), 0)
+		veut("prise, fichier abime "+abime, ajouterPrise(f, 4), 5)
+		veut("reouverture, fichier abime "+abime, ouvrir(), 5)
+	}
+	os.Remove(f)
+	veut("fichier efface pendant la peche", ajouterPrise(f, 5), 6)
+	veut("reouverture apres", ouvrir(), 6)
+	if _, err := os.Stat(f + ".new"); err == nil {
+		t.Error("fichier provisoire oublie")
 	}
 }
