@@ -1,0 +1,564 @@
+//go:build windows
+
+// Fisch AutoClic : F6 peche (lancer, shake, relance), F7 shake seul, F8 quitter.
+// N'envoie rien si Roblox n'est pas la fenetre active.
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+const (
+	larg, haut = 380, 690
+
+	ciel   = 0xFFF6DDB5
+	encre  = 0xFF12343C
+	encre2 = 0xFF4A5A55
+	eau    = 0xFF1D6570
+	fond   = 0xFF123F49
+	carte  = 0xFF1B525D
+	survol = 0xFF22606C
+	creux  = 0xFF0C2E36
+	ecume  = 0xFFF1F6F2
+	brume  = 0xFFA9C9C8
+	rouge  = 0xFFE8472F
+)
+
+var (
+	win        uintptr
+	echelle    float32     = 1
+	surf       int         // zone sous la souris
+	glisse     int         // curseur en cours de deplacement
+	choisi     = zMaintien // curseur regle par les fleches
+	topmost    = true
+	anime      = true
+	debut      = time.Now()
+	touches    string // touches deja prises
+	apresMaj   = len(os.Args) > 1 && os.Args[1] == "--maj"
+	redemarrer bool
+)
+
+const (
+	zRien = iota
+	zLancer
+	zShake
+	zMaintien
+	zRelance
+	zVitesse
+	zSouris
+	zRetour
+	zSon
+	zDevant
+	zMaj
+)
+
+type reglages struct {
+	Vitesse, Maintien, Pause    int32
+	Souris, Retour, Son, Devant bool
+}
+
+func fichierReglages() string {
+	d, _ := os.UserConfigDir()
+	return filepath.Join(d, "FischAutoClic", "reglages.json")
+}
+
+func charger() {
+	r := reglages{10, 20, 3, true, true, true, true}
+	if b, err := os.ReadFile(fichierReglages()); err == nil {
+		json.Unmarshal(b, &r)
+	}
+	vitesse.Store(borner(r.Vitesse, 1, 20))
+	maintien.Store(borner(r.Maintien, 10, 40))
+	relance.Store(borner(r.Pause, 0, 15))
+	souris.Store(r.Souris)
+	retour.Store(r.Retour)
+	son.Store(r.Son)
+	topmost = r.Devant
+}
+
+func sauver() {
+	b, _ := json.Marshal(reglages{vitesse.Load(), maintien.Load(), relance.Load(), souris.Load(), retour.Load(), son.Load(), topmost})
+	os.MkdirAll(filepath.Dir(fichierReglages()), 0o755)
+	os.WriteFile(fichierReglages(), b, 0o644)
+}
+
+func zone(x, y float32) int {
+	in := func(a, b, c, d float32) bool { return x >= a && x < c && y >= b && y < d }
+	switch {
+	case in(20, 182, 360, 244):
+		return zLancer
+	case in(20, 254, 360, 316):
+		return zShake
+	case in(12, 350, 368, 380):
+		return zMaintien
+	case in(12, 400, 368, 430):
+		return zRelance
+	case in(12, 450, 368, 480):
+		return zVitesse
+	case in(20, 486, 360, 522):
+		return zSouris
+	case in(20, 522, 360, 556):
+		return zRetour
+	case in(20, 556, 360, 590):
+		return zSon
+	case in(20, 590, 360, 626):
+		return zDevant
+	case in(20, 642, 270, 674):
+		return zMaj
+	}
+	return zRien
+}
+
+func milliers(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "\u00a0" + s[i:]
+	}
+	return s
+}
+
+func (t toile) inter(on bool, x, y float32) {
+	if on {
+		t.boite(rouge, x, y, 44, 24, 12)
+		t.rond(ecume, x+32, y+12, 9)
+	} else {
+		t.boite(creux, x, y, 44, 24, 12)
+		t.rond(brume, x+12, y+12, 9)
+	}
+}
+
+func (t toile) ligne(z int, touche, titre, sous string, on bool, y float32) {
+	c := uint32(carte)
+	if surf == z {
+		c = survol
+	}
+	t.boite(c, 20, y, 340, 62, 10)
+	t.boite(creux, 34, y+15, 36, 32, 6)
+	t.texte(touche, ecume, 15, true, 34, y+15, 36, 32, centre)
+	t.texte(titre, ecume, 16, true, 82, y+9, 210, 24, gauche)
+	t.texte(sous, brume, 12.5, false, 82, y+32, 215, 20, gauche)
+	t.inter(on, 302, y+19)
+}
+
+func borner(v, a, b int32) int32 {
+	if v < a {
+		return a
+	}
+	if v > b {
+		return b
+	}
+	return v
+}
+
+func secondes(dixiemes int32) string {
+	return strconv.Itoa(int(dixiemes/10)) + "," + strconv.Itoa(int(dixiemes%10)) + " s"
+}
+
+// part : position 0..1 du curseur.
+func (t toile) curseur(nom, valeur string, part, y float32) {
+	t.texte(nom, ecume, 14, false, 20, y, 180, 22, gauche)
+	t.texte(valeur, ecume, 14, true, 200, y, 160, 22, droite)
+	px := 28 + part*324
+	t.boite(creux, 20, y+33, 340, 8, 4)
+	t.boite(brume, 20, y+33, px-16, 8, 4)
+	t.rond(ecume, px, y+37, 9)
+}
+
+func dessiner(t toile) {
+	m := mode.Load()
+	marche := m != arret && devant.Load()
+	s := float64(0)
+	if anime && marche {
+		s = time.Since(debut).Seconds()
+	}
+	vague := func(x float64) float32 {
+		return float32(150 + 3*math.Sin(x/34+s*2.2) + 1.5*math.Sin(x/15-s*3))
+	}
+
+	// ciel, puis tout le reste de la fenetre est sous l'eau
+	t.rect(ciel, 0, 0, larg, haut)
+	surface := func(c uint32, dy float32) {
+		pts := []float32{0, haut}
+		for x := 0; x <= larg; x += 5 {
+			pts = append(pts, float32(x), vague(float64(x))+dy)
+		}
+		t.polygone(c, append(pts, larg, haut))
+	}
+
+	const bx = 318
+	by := vague(bx) - 2
+	appui := int32(0) // dixiemes de seconde deja maintenus
+	if d := tenu.Load(); d != 0 {
+		appui = borner(int32((time.Now().UnixMilli()-d)/100), 0, maintien.Load())
+		by -= 60 * float32(appui) / float32(maintien.Load()) // le bouchon sort de l'eau, pret a partir
+	} else if marche {
+		by += float32(4 * math.Abs(math.Sin(s*5)))
+	}
+	t.courbe(encre, 1.3, []float32{bx, by - 31, 312, by - 85, 340, 30, larg, 8})
+	t.rect(encre, bx-1.5, by-31, 3, 14)
+	t.rond(ecume, bx, by, 18)
+	t.demi(rouge, bx, by, 18, 180, 180)
+	t.rect(encre, bx-18, by-1.5, 36, 3)
+	surface(eau, 3)
+	surface(fond, 14)
+
+	nom, sous := "Arrêté", "Canne en main, puis F6"
+	if n, _ := note.Load().(string); n != "" {
+		sous = n
+	}
+	if m == peche {
+		nom = "Pêche"
+	} else if m == secoue {
+		nom = "Shake"
+	}
+	if m != arret {
+		sous = "En pause : reviens dans Roblox"
+		if retour.Load() {
+			if r := delaiRetour - repos(); r > 0 {
+				sous = "Retour sur Roblox dans " + strconv.Itoa(int(r/time.Second)+1) + " s"
+			} else {
+				sous = "Retour sur Roblox…"
+			}
+		}
+		if marche {
+			switch etape.Load() {
+			case eLancer:
+				sous = "Maintien du clic : " + secondes(appui)
+			case eShake:
+				sous = "Ligne à l'eau, shake en cours"
+			case eRemontee:
+				sous = "À toi : remonte le poisson !"
+			case ePause:
+				sous = "Nouveau lancer dans " + strconv.FormatInt((reste.Load()+999)/1000, 10) + " s"
+			}
+		}
+	}
+	t.texte(nom, encre, 32, true, 20, 24, 270, 42, gauche)
+	t.texte(sous, encre2, 14, false, 20, 66, 270, 22, gauche)
+	if n := compte.Load(); n > 0 {
+		t.texte(milliers(n)+map[bool]string{true: " lancer", false: " lancers"}[n == 1]+" depuis l'ouverture", encre2, 12.5, false, 20, 90, 270, 20, gauche)
+	}
+
+	t.ligne(zLancer, "F6", "Pêche", "Lance, shake, et relance", m == peche, 182)
+	t.ligne(zShake, "F7", "Shake seul", "Tu lances, il fait le shake", m == secoue, 254)
+
+	mt, rl, v := maintien.Load(), relance.Load(), vitesse.Load()
+	t.curseur("Maintien du lancer", secondes(mt), float32(mt-10)/30, 328)
+	val := "Une seule prise"
+	if rl > 0 {
+		val = strconv.Itoa(int(rl)) + " s après la prise"
+	}
+	t.curseur("Relancer", val, float32(rl)/15, 378)
+	t.curseur("Vitesse du shake", strconv.Itoa(int(v))+" par seconde", float32(v-1)/19, 428)
+
+	for i, o := range []struct {
+		nom string
+		on  bool
+	}{
+		{"Shake à la souris (sans touche)", souris.Load()},
+		{"Revenir seul sur Roblox", retour.Load()},
+		{"Son quand ça mord", son.Load()},
+		{"Garder la fenêtre devant le jeu", topmost},
+	} {
+		y := 492 + float32(i)*34
+		t.texte(o.nom, ecume, 14, false, 20, y, 270, 24, gauche)
+		t.inter(o.on, 316, y)
+	}
+
+	t.rect(carte, 20, 634, 340, 1)
+	bas, _ := etatMaj.Load().(string)
+	if touches != "" {
+		bas = touches + " déjà prise par un autre logiciel"
+	}
+	if bloque.Load() {
+		t.boite(rouge, 20, 644, 250, 30, 8)
+		t.texte("Clics bloqués ? Ouvrir en admin", ecume, 13, true, 20, 644, 250, 30, centre)
+	} else if majPrete.Load() {
+		t.boite(rouge, 20, 644, 250, 30, 8)
+		t.texte(bas, ecume, 13, true, 20, 644, 250, 30, centre)
+	} else {
+		c := uint32(brume)
+		if surf == zMaj {
+			c = ecume
+		}
+		t.texte("v"+Version+"  ·  "+bas, c, 12.5, false, 20, 647, 265, 24, gauche)
+	}
+	t.texte("F8 quitter", brume, 12.5, false, 280, 647, 80, 24, droite)
+}
+
+func peindre(h uintptr) {
+	var ps paintStruct
+	dc := call(u32, "BeginPaint", h, uintptr(unsafe.Pointer(&ps)))
+	l, ht := uintptr(math.Round(float64(larg*echelle))), uintptr(math.Round(float64(haut*echelle)))
+	mem := call(g32, "CreateCompatibleDC", dc)
+	bmp := call(g32, "CreateCompatibleBitmap", dc, l, ht)
+	old := call(g32, "SelectObject", mem, bmp)
+	var t toile
+	call(gdp, "GdipCreateFromHDC", mem, uintptr(unsafe.Pointer(&t.g)))
+	call(gdp, "GdipSetSmoothingMode", t.g, 4)
+	call(gdp, "GdipSetTextRenderingHint", t.g, 4)
+	call(gdp, "GdipScaleWorldTransform", t.g, f(echelle), f(echelle), 0)
+	dessiner(t)
+	call(gdp, "GdipDeleteGraphics", t.g)
+	call(g32, "BitBlt", dc, 0, 0, l, ht, mem, 0, 0, 0x00CC0020)
+	call(g32, "SelectObject", mem, old)
+	call(g32, "DeleteObject", bmp)
+	call(g32, "DeleteDC", mem)
+	call(u32, "EndPaint", h, uintptr(unsafe.Pointer(&ps)))
+}
+
+func rafraichir() { call(u32, "InvalidateRect", win, 0, 0) }
+
+func basculer(m int32) {
+	if mode.Load() == m {
+		m = arret
+	}
+	note.Store("")
+	mode.Store(m)
+	if m != arret && !amenerRoblox() {
+		finir("Roblox n'est pas ouvert")
+	}
+	rafraichir()
+}
+
+func poserDevant() {
+	pos := ^uintptr(1) // HWND_NOTOPMOST
+	if topmost {
+		pos = ^uintptr(0)
+	}
+	call(u32, "SetWindowPos", win, pos, 0, 0, 0, 0, 0x13)
+}
+
+func glisser(x float32) {
+	p := math.Max(0, math.Min(1, float64((x-28)/324)))
+	switch glisse {
+	case zMaintien:
+		maintien.Store(10 + int32(math.Round(p*30)))
+	case zRelance:
+		relance.Store(int32(math.Round(p * 15)))
+	case zVitesse:
+		vitesse.Store(1 + int32(math.Round(p*19)))
+	}
+	rafraichir()
+}
+
+func decaler(d int32) {
+	switch choisi {
+	case zMaintien:
+		maintien.Store(borner(maintien.Load()+d, 10, 40))
+	case zRelance:
+		relance.Store(borner(relance.Load()+d, 0, 15))
+	case zVitesse:
+		vitesse.Store(borner(vitesse.Load()+d, 1, 20))
+	}
+	sauver()
+	rafraichir()
+}
+
+var dernier string
+
+func proc(h, m, wp, lp uintptr) uintptr {
+	x := float32(int16(lp)) / echelle
+	y := float32(int16(lp>>16)) / echelle
+	switch uint32(m) {
+	case 0x000F: // WM_PAINT
+		peindre(h)
+		return 0
+	case 0x0014: // WM_ERASEBKGND
+		return 1
+	case 0x0113: // WM_TIMER
+		if wp == 2 { // recherche periodique
+			go verifierMaj()
+			return 0
+		}
+		if call(u32, "IsIconic", h) != 0 {
+			return 0
+		}
+		bas, _ := etatMaj.Load().(string)
+		etat := strconv.Itoa(int(mode.Load())) + strconv.FormatBool(devant.Load() && mode.Load() != arret) + strconv.FormatBool(bloque.Load()) + bas
+		if etat != dernier || mode.Load() != arret {
+			dernier = etat
+			rafraichir()
+		}
+		// mise a jour trouvee au lancement et rien en cours : on redemarre tout seul
+		if majPrete.Load() && mode.Load() == arret && time.Since(debut) < 20*time.Second && !redemarrer {
+			redemarrer = true
+			call(u32, "PostQuitMessage", 0)
+		}
+		return 0
+	case 0x0312: // WM_HOTKEY
+		switch wp {
+		case 1:
+			basculer(peche)
+		case 2:
+			basculer(secoue)
+		case 3:
+			call(u32, "PostQuitMessage", 0)
+		}
+		return 0
+	case 0x0200: // WM_MOUSEMOVE
+		if glisse != zRien {
+			glisser(x)
+			return 0
+		}
+		if z := zone(x, y); z != surf {
+			surf = z
+			t := struct {
+				n, fl uint32
+				h     uintptr
+				d     uint32
+			}{fl: 2, h: h}
+			t.n = uint32(unsafe.Sizeof(t))
+			call(u32, "TrackMouseEvent", uintptr(unsafe.Pointer(&t)))
+			rafraichir()
+		}
+		return 0
+	case 0x02A3: // WM_MOUSELEAVE
+		surf = zRien
+		rafraichir()
+		return 0
+	case 0x0020: // WM_SETCURSOR
+		if lp&0xFFFF == 1 && surf != zRien {
+			call(u32, "SetCursor", call(u32, "LoadCursorW", 0, 32649))
+			return 1
+		}
+	case 0x0201: // WM_LBUTTONDOWN
+		switch z := zone(x, y); z {
+		case zLancer:
+			basculer(peche)
+		case zShake:
+			basculer(secoue)
+		case zMaintien, zRelance, zVitesse:
+			glisse, choisi = z, z
+			call(u32, "SetCapture", h)
+			glisser(x)
+		case zSouris:
+			souris.Store(!souris.Load())
+			sauver()
+			rafraichir()
+		case zRetour:
+			retour.Store(!retour.Load())
+			sauver()
+			rafraichir()
+		case zSon:
+			son.Store(!son.Load())
+			sonner()
+			sauver()
+			rafraichir()
+		case zDevant:
+			topmost = !topmost
+			poserDevant()
+			sauver()
+			rafraichir()
+		case zMaj:
+			if bloque.Load() {
+				mode.Store(arret)
+				if call(s32, "ShellExecuteW", 0, w("runas"), w(chemin), w("--admin"), 0, 1) > 32 {
+					call(u32, "PostQuitMessage", 0)
+				}
+			} else if majPrete.Load() {
+				redemarrer = true
+				call(u32, "PostQuitMessage", 0)
+			} else {
+				go verifierMaj()
+			}
+		}
+		return 0
+	case 0x0202: // WM_LBUTTONUP
+		if glisse != zRien {
+			glisse = zRien
+			call(u32, "ReleaseCapture")
+			sauver()
+		}
+		return 0
+	case 0x0100: // WM_KEYDOWN
+		if wp == 0x25 || wp == 0x27 { // fleches gauche / droite
+			decaler(int32(wp) - 0x26)
+			return 0
+		}
+	case 0x0002: // WM_DESTROY
+		call(u32, "PostQuitMessage", 0)
+		return 0
+	}
+	return call(u32, "DefWindowProcW", h, m, wp, lp)
+}
+
+func main() {
+	runtime.LockOSThread()
+	charger()
+	etatMaj.Store("")
+	note.Store("")
+	gdiStart()
+	if d := call(u32, "GetDpiForSystem"); d > 0 {
+		echelle = float32(d) / 96
+	}
+	var bureau rect // la fenetre doit tenir entiere au-dessus de la barre des taches
+	call(u32, "SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&bureau)), 0)
+	if place := float32(bureau.b-bureau.t) - 50; place > 300 && place < haut*echelle {
+		echelle = place / haut
+	}
+	var anim int32 = 1
+	call(u32, "SystemParametersInfoW", 0x1042, 0, uintptr(unsafe.Pointer(&anim)), 0)
+	anime = anim != 0
+
+	inst := call(k32, "GetModuleHandleW", 0)
+	icone := call(u32, "LoadIconW", inst, 1)
+	cls := wndClass{proc: syscall.NewCallback(proc), inst: inst, icon: icone, iconSm: icone,
+		cursor: call(u32, "LoadCursorW", 0, 32512), name: w("FischAutoClic")}
+	cls.size = uint32(unsafe.Sizeof(cls))
+	call(u32, "RegisterClassExW", uintptr(unsafe.Pointer(&cls)))
+	r := rect{0, 0, int32(math.Round(float64(larg * echelle))), int32(math.Round(float64(haut * echelle)))}
+	const style = 0x00CA0000
+	call(u32, "AdjustWindowRectEx", uintptr(unsafe.Pointer(&r)), style, 0, 0)
+	win = call(u32, "CreateWindowExW", 0, w("FischAutoClic"), w("Fisch AutoClic"), style,
+		20, uintptr(bureau.t)+8, uintptr(r.r-r.l), uintptr(r.b-r.t), 0, 0, inst, 0)
+	if win == 0 {
+		call(u32, "MessageBoxW", 0, w("Impossible d'ouvrir la fenêtre."), w("Fisch AutoClic"), 0x10)
+		return
+	}
+	barre, texteBarre := uint32(0xB5DDF6), uint32(0x3C3412) // BGR : la barre prolonge le ciel (Windows 11)
+	call(dwm, "DwmSetWindowAttribute", win, 35, uintptr(unsafe.Pointer(&barre)), 4)
+	call(dwm, "DwmSetWindowAttribute", win, 36, uintptr(unsafe.Pointer(&texteBarre)), 4)
+	poserDevant()
+	call(u32, "ShowWindow", win, 5)
+
+	for i := uintptr(0); i < 3; i++ {
+		ok := false
+		for essai := 0; essai < 6 && !ok; essai++ { // l'ancienne version peut finir de se fermer
+			if ok = call(u32, "RegisterHotKey", win, i+1, 0x4000, 0x75+i) != 0; !ok && len(os.Args) > 1 {
+				time.Sleep(300 * time.Millisecond)
+			}
+		}
+		if !ok && touches == "" {
+			touches = "F" + strconv.Itoa(6+int(i))
+		}
+	}
+	call(u32, "SetTimer", win, 1, 50, 0)
+	call(u32, "SetTimer", win, 2, 3*3600*1000, 0)
+	go boucle()
+	go nettoyer()
+	if apresMaj { // evite toute boucle de redemarrage
+		etatMaj.Store("Mise à jour installée")
+	} else {
+		go verifierMaj()
+	}
+
+	var m msgT
+	for int32(call(u32, "GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
+		call(u32, "TranslateMessage", uintptr(unsafe.Pointer(&m)))
+		call(u32, "DispatchMessageW", uintptr(unsafe.Pointer(&m)))
+	}
+	mode.Store(arret)
+	relacher() // ne jamais quitter en laissant le clic enfonce
+	if redemarrer {
+		relancer()
+	}
+}

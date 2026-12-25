@@ -1,0 +1,30 @@
+﻿FISCH AUTOCLIC
+
+POUR PÊCHER
+1. Mets-toi au bord de l'eau, canne en main.
+2. Pousse la fenêtre de l'appli sur le côté : elle ne doit pas cacher le jeu.
+3. Appuie sur F6 : l'appli lance la ligne, puis clique sur les boutons SHAKE.
+4. Remonte le poisson toi-même.
+5. Elle relance toute seule. F6 pour arrêter.
+
+F6 : pêche on/off
+F7 : shake seul (tu lances la ligne toi-même, il clique sur les SHAKE)
+F8 : quitter
+
+L'appli n'appuie sur aucune touche du clavier. Pendant le shake, ne bouge pas
+la souris.
+
+REGARDER UNE VIDÉO EN MÊME TEMPS
+1. Sur YouTube, fais deux clics droits sur la vidéo > Image dans l'image.
+2. Mets la petite vidéo dans un coin en haut (jamais en bas au milieu).
+3. Ne touche plus à rien : au bout de 5 secondes, l'appli revient sur Roblox
+   et continue. Un son te prévient quand il faut remonter le poisson.
+Ne réduis pas Roblox dans la barre des tâches.
+
+SI ÇA NE MARCHE PAS
+- Rien ne se passe : clic droit sur l'appli > Exécuter en tant qu'administrateur.
+- Le lancer tombe mal : change "Maintien du lancer".
+- Les SHAKE ne sont pas cliqués : coupe "Shake à la souris" pour passer au
+  clavier, et active "UI Navigation Toggle" dans Roblox (Échap > Settings).
+
+Les macros peuvent entraîner un ban : vérifie les règles de Fisch.
