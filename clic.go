@@ -339,8 +339,10 @@ func uneBoucle(m int32) {
 	}
 
 	etape.Store(eRemontee)
+	remontees.Add(1)
 	sonner()
 	if m == secoue {
+		suiviFin.Store(time.Now().Add(2 * time.Minute).UnixMilli()) // le temps de remonter
 		finir("La remontée a commencé, à toi")
 		return
 	}

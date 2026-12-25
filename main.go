@@ -250,8 +250,14 @@ func dessiner(t toile) {
 	}
 	t.texte(nom, encre, 32, true, 20, 24, 270, 42, gauche)
 	t.texte(sous, encre2, 14, false, 20, 66, 270, 22, gauche)
-	if n := compte.Load(); n > 0 {
-		t.texte(milliers(n)+map[bool]string{true: " lancer", false: " lancers"}[n == 1]+" depuis l'ouverture", encre2, 12.5, false, 20, 90, 270, 20, gauche)
+	if n, p := compte.Load(), poissons.Load(); n > 0 || p > 0 {
+		bilan := milliers(n) + map[bool]string{true: " lancer", false: " lancers"}[n <= 1]
+		if suiviPret.Load() {
+			bilan += "  ·  " + milliers(p) + " " + poissonSuivi
+		} else {
+			bilan += " depuis l'ouverture"
+		}
+		t.texte(bilan, encre2, 12.5, false, 20, 90, 270, 20, gauche)
 	}
 
 	t.ligne(zLancer, "F6", "Pêche", "Lance, shake, et relance", m == peche, 182)
@@ -392,7 +398,7 @@ func proc(h, m, wp, lp uintptr) uintptr {
 			return 0
 		}
 		bas, _ := etatMaj.Load().(string)
-		etat := strconv.Itoa(int(mode.Load())) + strconv.FormatBool(devant.Load() && mode.Load() != arret) + strconv.FormatBool(bloque.Load()) + bas
+		etat := strconv.Itoa(int(mode.Load())) + strconv.FormatBool(devant.Load() && mode.Load() != arret) + strconv.FormatBool(bloque.Load()) + milliers(poissons.Load()) + bas
 		if etat != dernier || mode.Load() != arret {
 			dernier = etat
 			rafraichir()
@@ -555,6 +561,7 @@ func main() {
 	call(u32, "SetTimer", win, 1, 50, 0)
 	call(u32, "SetTimer", win, 2, 3*3600*1000, 0)
 	go boucle()
+	go suivre()
 	go nettoyer()
 	if apresMaj { // evite toute boucle de redemarrage
 		etatMaj.Store("Mise à jour installée")
