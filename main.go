@@ -76,7 +76,7 @@ func charger() {
 		json.Unmarshal(b, &r)
 	}
 	vitesse.Store(borner(r.Vitesse, 1, 20))
-	maintien.Store(borner(r.Maintien, 10, 40))
+	maintien.Store(borner(r.Maintien, maintienMin, maintienMax))
 	relance.Store(borner(r.Pause, 0, 15))
 	souris.Store(r.Souris)
 	retour.Store(r.Retour)
@@ -251,7 +251,7 @@ func dessiner(t toile) {
 	t.ligne(zShake, "F7", "Shake seul", "Tu lances, il fait le shake", m == secoue, 254)
 
 	mt, rl, v := maintien.Load(), relance.Load(), vitesse.Load()
-	t.curseur("Maintien du lancer", secondes(mt), float32(mt-10)/30, 328)
+	t.curseur("Maintien du lancer", secondes(mt), float32(mt-maintienMin)/(maintienMax-maintienMin), 328)
 	val := "Une seule prise"
 	if rl > 0 {
 		val = strconv.Itoa(int(rl)) + " s après la prise"
@@ -341,7 +341,7 @@ func glisser(x float32) {
 	p := math.Max(0, math.Min(1, float64((x-28)/324)))
 	switch glisse {
 	case zMaintien:
-		maintien.Store(10 + int32(math.Round(p*30)))
+		maintien.Store(maintienMin + int32(math.Round(p*(maintienMax-maintienMin))))
 	case zRelance:
 		relance.Store(int32(math.Round(p * 15)))
 	case zVitesse:
@@ -353,7 +353,7 @@ func glisser(x float32) {
 func decaler(d int32) {
 	switch choisi {
 	case zMaintien:
-		maintien.Store(borner(maintien.Load()+d, 10, 40))
+		maintien.Store(borner(maintien.Load()+d, maintienMin, maintienMax))
 	case zRelance:
 		relance.Store(borner(relance.Load()+d, 0, 15))
 	case zVitesse:

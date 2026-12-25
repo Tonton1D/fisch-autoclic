@@ -42,8 +42,8 @@ Cette version d'essai n'est pas reliée aux mises à jour : elle ne risque pas d
 
 Une fois les modifications envoyées sur `main`, pose une étiquette avec un numéro plus grand que le précédent :
 
-    git tag v1.4.3
-    git push origin v1.4.3
+    git tag v1.4.4
+    git push origin v1.4.4
 
 GitHub lance les tests, fabrique le `.exe` et le publie (`.github/workflows/publier.yml`). Si les tests échouent, rien n'est publié.
 Les applis installées regardent au lancement, puis toutes les 3 heures.

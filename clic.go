@@ -31,6 +31,8 @@ const (
 
 	delaiRetour = 5 * time.Second // sans geste ailleurs, on revient sur Roblox
 
+	maintienMin, maintienMax = 1, 40 // duree du lancer, en dixiemes de seconde
+
 	attenteMax = 2 * time.Minute // sans touche au bout de ce temps, on arrete
 )
 
