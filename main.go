@@ -1,6 +1,7 @@
 //go:build windows
 
-// Fisch AutoClic : F6 peche (lancer, shake, relance), F7 shake seul, F8 quitter.
+// Fisch AutoClic : F6 peche (lancer, shake, relance), F7 shake seul, F4 cages a crabe,
+// F8 quitter.
 // N'envoie rien si Roblox n'est pas la fenetre active.
 package main
 
@@ -17,7 +18,13 @@ import (
 )
 
 const (
-	larg, haut = 380, 690
+	larg, haut = 380, 774
+
+	// Hauteurs dans la fenetre : les trois modes, les quatre curseurs, les quatre options.
+	yModes, pasModes       = 182, 64
+	yCurseurs, pasCurseurs = 376, 48
+	yOptions, pasOptions   = 580, 33
+	yPied                  = 717
 
 	ciel   = 0xFFF6DDB5
 	encre  = 0xFF12343C
@@ -50,9 +57,11 @@ const (
 	zRien = iota
 	zLancer
 	zShake
+	zCages
 	zMaintien
 	zRelance
 	zVitesse
+	zCage
 	zSouris
 	zRetour
 	zSon
@@ -61,9 +70,9 @@ const (
 )
 
 type reglages struct {
-	Vitesse, Maintien, Relance  int32
-	Souris, Retour, Son, Devant bool
-	Pause                       int32 `json:",omitempty"` // avant la 1.4.5 : en secondes, 0 = une seule prise
+	Vitesse, Maintien, Relance, Cage int32
+	Souris, Retour, Son, Devant      bool
+	Pause                            int32 `json:",omitempty"` // avant la 1.4.5 : en secondes, 0 = une seule prise
 }
 
 func fichierReglages() string {
@@ -76,12 +85,13 @@ func fichierPoissons() string {
 }
 
 func charger() {
-	r := reglages{Vitesse: 10, Maintien: 20, Relance: -1, Souris: true, Retour: true, Son: true, Devant: true, Pause: 3}
+	r := reglages{Vitesse: 10, Maintien: 20, Relance: -1, Cage: 20, Souris: true, Retour: true, Son: true, Devant: true, Pause: 3}
 	if b, err := os.ReadFile(fichierReglages()); err == nil {
 		json.Unmarshal(b, &r)
 	}
 	vitesse.Store(borner(r.Vitesse, 1, 20))
 	maintien.Store(borner(r.Maintien, maintienMin, maintienMax))
+	cage.Store(borner(r.Cage, cageMin, cageMax))
 	if r.Relance < 0 {
 		if r.Relance = borner(r.Pause*10, 0, relanceMax); r.Pause == 0 {
 			r.Relance = uneSeule
@@ -96,7 +106,7 @@ func charger() {
 }
 
 func sauver() {
-	b, _ := json.Marshal(reglages{Vitesse: vitesse.Load(), Maintien: maintien.Load(), Relance: relance.Load(),
+	b, _ := json.Marshal(reglages{Vitesse: vitesse.Load(), Maintien: maintien.Load(), Relance: relance.Load(), Cage: cage.Load(),
 		Souris: souris.Load(), Retour: retour.Load(), Son: son.Load(), Devant: topmost})
 	os.MkdirAll(filepath.Dir(fichierReglages()), 0o755)
 	os.WriteFile(fichierReglages(), b, 0o644)
@@ -104,26 +114,22 @@ func sauver() {
 
 func zone(x, y float32) int {
 	in := func(a, b, c, d float32) bool { return x >= a && x < c && y >= b && y < d }
-	switch {
-	case in(20, 182, 360, 244):
-		return zLancer
-	case in(20, 254, 360, 316):
-		return zShake
-	case in(12, 350, 368, 380):
-		return zMaintien
-	case in(12, 400, 368, 430):
-		return zRelance
-	case in(12, 450, 368, 480):
-		return zVitesse
-	case in(20, 486, 360, 522):
-		return zSouris
-	case in(20, 522, 360, 556):
-		return zRetour
-	case in(20, 556, 360, 590):
-		return zSon
-	case in(20, 590, 360, 626):
-		return zDevant
-	case in(20, 642, 270, 674):
+	for i, z := range []int{zLancer, zShake, zCages} {
+		if h := float32(yModes + i*pasModes); in(20, h, 360, h+56) {
+			return z
+		}
+	}
+	for i, z := range []int{zMaintien, zRelance, zVitesse, zCage} {
+		if h := float32(yCurseurs + i*pasCurseurs); in(12, h+22, 368, h+50) {
+			return z
+		}
+	}
+	for i, z := range []int{zSouris, zRetour, zSon, zDevant} {
+		if h := float32(yOptions + i*pasOptions); in(20, h-4, 360, h-4+pasOptions) {
+			return z
+		}
+	}
+	if in(20, yPied+8, 270, yPied+40) {
 		return zMaj
 	}
 	return zRien
@@ -152,12 +158,12 @@ func (t toile) ligne(z int, touche, titre, sous string, on bool, y float32) {
 	if surf == z {
 		c = survol
 	}
-	t.boite(c, 20, y, 340, 62, 10)
-	t.boite(creux, 34, y+15, 36, 32, 6)
-	t.texte(touche, ecume, 15, true, 34, y+15, 36, 32, centre)
-	t.texte(titre, ecume, 16, true, 82, y+9, 210, 24, gauche)
-	t.texte(sous, brume, 12.5, false, 82, y+32, 215, 20, gauche)
-	t.inter(on, 302, y+19)
+	t.boite(c, 20, y, 340, 56, 10)
+	t.boite(creux, 34, y+12, 36, 32, 6)
+	t.texte(touche, ecume, 15, true, 34, y+12, 36, 32, centre)
+	t.texte(titre, ecume, 16, true, 82, y+6, 210, 24, gauche)
+	t.texte(sous, brume, 12.5, false, 82, y+29, 215, 20, gauche)
+	t.inter(on, 302, y+16)
 }
 
 func borner(v, a, b int32) int32 {
@@ -209,8 +215,12 @@ func dessiner(t toile) {
 	by := vague(bx) - 2
 	appui := int32(0) // dixiemes de seconde deja maintenus
 	if d := tenu.Load(); d != 0 {
-		appui = borner(int32((time.Now().UnixMilli()-d)/100), 0, maintien.Load())
-		by -= 60 * float32(appui) / float32(maintien.Load()) // le bouchon sort de l'eau, pret a partir
+		plein := maintien.Load()
+		if m == cages {
+			plein = cage.Load()
+		}
+		appui = borner(int32((time.Now().UnixMilli()-d)/100), 0, plein)
+		by -= 60 * float32(appui) / float32(plein) // le bouchon sort de l'eau, pret a partir
 	} else if marche {
 		by += float32(4 * math.Abs(math.Sin(s*5)))
 	}
@@ -230,6 +240,8 @@ func dessiner(t toile) {
 		nom = "Pêche"
 	} else if m == secoue {
 		nom = "Shake"
+	} else if m == cages {
+		nom = "Cages à crabe"
 	}
 	if m != arret {
 		sous = "En pause : reviens dans Roblox"
@@ -242,6 +254,8 @@ func dessiner(t toile) {
 		}
 		if marche {
 			switch etape.Load() {
+			case eCage:
+				sous = "Maintien de la touche E : " + secondes(appui)
 			case eLancer:
 				sous = "Maintien du clic : " + secondes(appui)
 			case eShake:
@@ -265,19 +279,21 @@ func dessiner(t toile) {
 		t.texte(bilan, encre2, 12.5, false, 20, 90, 270, 20, gauche)
 	}
 
-	t.ligne(zLancer, "F6", "Pêche", "Lance, shake, et relance", m == peche, 182)
-	t.ligne(zShake, "F7", "Shake seul", "Tu lances, il fait le shake", m == secoue, 254)
+	t.ligne(zLancer, "F6", "Pêche", "Lance, shake, et relance", m == peche, yModes)
+	t.ligne(zShake, "F7", "Shake seul", "Tu lances, il fait le shake", m == secoue, yModes+pasModes)
+	t.ligne(zCages, "F4", "Cages à crabe", "Maintient E, lâche, recommence", m == cages, yModes+2*pasModes)
 
-	mt, rl, v := maintien.Load(), relance.Load(), vitesse.Load()
-	t.curseur("Maintien du lancer", secondes(mt), float32(mt-maintienMin)/(maintienMax-maintienMin), 328)
+	mt, rl, v, cg := maintien.Load(), relance.Load(), vitesse.Load(), cage.Load()
+	t.curseur("Maintien du lancer", secondes(mt), float32(mt-maintienMin)/(maintienMax-maintienMin), yCurseurs)
 	val := secondes(rl) + " après la prise"
 	if rl == 0 {
 		val = "Direct"
 	} else if rl == uneSeule {
 		val = "Une seule prise"
 	}
-	t.curseur("Relancer", val, float32(rl)/uneSeule, 378)
-	t.curseur("Vitesse du shake", strconv.Itoa(int(v))+" par seconde", float32(v-1)/19, 428)
+	t.curseur("Relancer", val, float32(rl)/uneSeule, yCurseurs+pasCurseurs)
+	t.curseur("Vitesse du shake", strconv.Itoa(int(v))+" par seconde", float32(v-1)/19, yCurseurs+2*pasCurseurs)
+	t.curseur("Maintien pour une cage", secondes(cg), float32(cg-cageMin)/(cageMax-cageMin), yCurseurs+3*pasCurseurs)
 
 	for i, o := range []struct {
 		nom string
@@ -288,30 +304,30 @@ func dessiner(t toile) {
 		{"Son quand ça mord", son.Load()},
 		{"Garder la fenêtre devant le jeu", topmost},
 	} {
-		y := 492 + float32(i)*34
+		y := float32(yOptions + i*pasOptions)
 		t.texte(o.nom, ecume, 14, false, 20, y, 270, 24, gauche)
 		t.inter(o.on, 316, y)
 	}
 
-	t.rect(carte, 20, 634, 340, 1)
+	t.rect(carte, 20, yPied, 340, 1)
 	bas, _ := etatMaj.Load().(string)
 	if touches != "" {
 		bas = touches + " déjà prise par un autre logiciel"
 	}
 	if bloque.Load() {
-		t.boite(rouge, 20, 644, 250, 30, 8)
-		t.texte("Clics bloqués ? Ouvrir en admin", ecume, 13, true, 20, 644, 250, 30, centre)
+		t.boite(rouge, 20, yPied+10, 250, 30, 8)
+		t.texte("Clics bloqués ? Ouvrir en admin", ecume, 13, true, 20, yPied+10, 250, 30, centre)
 	} else if majPrete.Load() {
-		t.boite(rouge, 20, 644, 250, 30, 8)
-		t.texte(bas, ecume, 13, true, 20, 644, 250, 30, centre)
+		t.boite(rouge, 20, yPied+10, 250, 30, 8)
+		t.texte(bas, ecume, 13, true, 20, yPied+10, 250, 30, centre)
 	} else {
 		c := uint32(brume)
 		if surf == zMaj {
 			c = ecume
 		}
-		t.texte("v"+Version+"  ·  "+bas, c, 12.5, false, 20, 647, 265, 24, gauche)
+		t.texte("v"+Version+"  ·  "+bas, c, 12.5, false, 20, yPied+13, 265, 24, gauche)
 	}
-	t.texte("F8 quitter", brume, 12.5, false, 280, 647, 80, 24, droite)
+	t.texte("F8 quitter", brume, 12.5, false, 280, yPied+13, 80, 24, droite)
 }
 
 func peindre(h uintptr) {
@@ -366,6 +382,8 @@ func glisser(x float32) {
 		relance.Store(int32(math.Round(p * uneSeule)))
 	case zVitesse:
 		vitesse.Store(1 + int32(math.Round(p*19)))
+	case zCage:
+		cage.Store(cageMin + int32(math.Round(p*(cageMax-cageMin))))
 	}
 	rafraichir()
 }
@@ -378,6 +396,8 @@ func decaler(d int32) {
 		relance.Store(borner(relance.Load()+d, 0, uneSeule))
 	case zVitesse:
 		vitesse.Store(borner(vitesse.Load()+d, 1, 20))
+	case zCage:
+		cage.Store(borner(cage.Load()+d, cageMin, cageMax))
 	}
 	sauver()
 	rafraichir()
@@ -422,6 +442,8 @@ func proc(h, m, wp, lp uintptr) uintptr {
 			basculer(secoue)
 		case 3:
 			call(u32, "PostQuitMessage", 0)
+		case 4:
+			basculer(cages)
 		}
 		return 0
 	case 0x0200: // WM_MOUSEMOVE
@@ -456,7 +478,9 @@ func proc(h, m, wp, lp uintptr) uintptr {
 			basculer(peche)
 		case zShake:
 			basculer(secoue)
-		case zMaintien, zRelance, zVitesse:
+		case zCages:
+			basculer(cages)
+		case zMaintien, zRelance, zVitesse, zCage:
 			glisse, choisi = z, z
 			call(u32, "SetCapture", h)
 			glisser(x)
@@ -552,15 +576,15 @@ func main() {
 	poserDevant()
 	call(u32, "ShowWindow", win, 5)
 
-	for i := uintptr(0); i < 3; i++ {
+	for i, n := range []uintptr{6, 7, 8, 4} { // touches F
 		ok := false
 		for essai := 0; essai < 6 && !ok; essai++ { // l'ancienne version peut finir de se fermer
-			if ok = call(u32, "RegisterHotKey", win, i+1, 0x4000, 0x75+i) != 0; !ok && len(os.Args) > 1 {
+			if ok = call(u32, "RegisterHotKey", win, uintptr(i+1), 0x4000, 0x6F+n) != 0; !ok && len(os.Args) > 1 {
 				time.Sleep(300 * time.Millisecond)
 			}
 		}
 		if !ok && touches == "" {
-			touches = "F" + strconv.Itoa(6+int(i))
+			touches = "F" + strconv.Itoa(int(n))
 		}
 	}
 	call(u32, "SetTimer", win, 1, 50, 0)
@@ -580,7 +604,8 @@ func main() {
 		call(u32, "DispatchMessageW", uintptr(unsafe.Pointer(&m)))
 	}
 	mode.Store(arret)
-	relacher() // ne jamais quitter en laissant le clic enfonce
+	time.Sleep(60 * time.Millisecond) // la boucle voit l'arret et lache elle-meme
+	relacher()                        // ne jamais quitter en laissant le clic ou la touche enfonces
 	if redemarrer {
 		relancer()
 	}

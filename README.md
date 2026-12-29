@@ -6,6 +6,7 @@ Outil de pêche pour Fisch sur Roblox, Windows 10/11 64 bits.
 
 - F6 : lance la ligne (maintient le clic, puis lâche), fait le shake, te laisse remonter le poisson, puis relance.
 - F7 : shake seul, jusqu'à la remontée.
+- F4 : cages à crabe, maintient la touche E, lâche, recommence. La durée se règle.
 - F8 : quitter.
 
 Le shake se fait à la souris : l'appli repère le bouton SHAKE à l'écran et clique dessus, sans toucher au clavier.
@@ -45,8 +46,8 @@ Cette version d'essai n'est pas reliée aux mises à jour : elle ne risque pas d
 
 Une fois les modifications envoyées sur `main`, pose une étiquette avec un numéro plus grand que le précédent :
 
-    git tag v1.4.8
-    git push origin v1.4.8
+    git tag v1.4.9
+    git push origin v1.4.9
 
 GitHub lance les tests, fabrique le `.exe` et le publie (`.github/workflows/publier.yml`). Si les tests échouent, rien n'est publié.
 Les applis installées regardent au lancement, puis toutes les 3 heures.

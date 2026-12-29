@@ -9,14 +9,23 @@ POUR PÊCHER
 
 F6 : pêche on/off
 F7 : shake seul (tu lances la ligne toi-même, il clique sur les SHAKE)
+F4 : cages à crabe on/off
 F8 : quitter
 
 En haut, l'appli compte tes lancers depuis son ouverture, et le total de tes
 Grandpa Horseshoe Crab, gardé même quand tu la fermes.
 Ne cache pas le message "You just caught..." en bas de l'écran.
 
-L'appli n'appuie sur aucune touche du clavier. Pendant le shake, ne bouge pas
+Pour pêcher, l'appli n'appuie sur aucune touche du clavier. Pendant le shake, ne bouge pas
 la souris.
+
+OUVRIR LES CAGES À CRABE
+1. Mets-toi à côté de tes cages prêtes, puis appuie sur F4.
+2. L'appli maintient la touche E, lâche, puis recommence avec la cage suivante.
+3. Règle "Maintien pour une cage" un peu au-dessus du temps demandé par le jeu.
+   Trop court, la cage ne s'ouvre pas ; trop long, c'est juste plus lent.
+4. F4 pour arrêter. N'écris pas dans le chat pendant ce temps, et reste loin des
+   marchands et des bateaux : la touche E marche aussi sur eux.
 
 REGARDER UNE VIDÉO EN MÊME TEMPS
 1. Sur YouTube, fais deux clics droits sur la vidéo > Image dans l'image.

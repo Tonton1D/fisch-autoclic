@@ -13,6 +13,7 @@ const (
 	arret  = iota
 	peche  // F6 : lance, shake, laisse remonter, relance
 	secoue // F7 : shake seul, jusqu'a la remontee
+	cages  // F4 : maintient E, lache, recommence
 )
 
 // Etapes de la prise en cours.
@@ -22,17 +23,24 @@ const (
 	eShake
 	eRemontee
 	ePause
+	eCage
 )
 
 const (
 	toucheEntree = 0x1C
 	// Touche de navigation de Roblox : BackSlash, reconnue par sa place sur le
 	// clavier (a gauche d'Entree) et pas par son dessin. C'est * en AZERTY.
-	toucheNav = 0x2B
+	toucheNav  = 0x2B
+	toucheCage = 0x12 // E, a la meme place en AZERTY et en QWERTY
 
 	delaiRetour = 5 * time.Second // sans geste ailleurs, on revient sur Roblox
 
 	maintienMin, maintienMax = 1, 40 // duree du lancer, en dixiemes de seconde
+
+	cageMin, cageMax = 1, 100 // duree d'appui pour une cage, en dixiemes de seconde
+	// Entre deux cages : le jeu doit avoir retire celle qu'on vient de prendre, sinon
+	// l'appui suivant porte encore sur elle et ne sert a rien.
+	entreCages = 300 * time.Millisecond
 
 	relanceMax = 100            // dix secondes
 	uneSeule   = relanceMax + 1 // cran d'apres : ne pas relancer
@@ -47,9 +55,11 @@ var (
 	etape    atomic.Int32
 	vitesse  atomic.Int32 // shakes par seconde
 	maintien atomic.Int32 // duree d'appui du lancer, en dixiemes de seconde
+	cage     atomic.Int32 // duree d'appui pour une cage, en dixiemes de seconde
 	relance  atomic.Int32 // dixiemes de seconde entre une prise et le lancer suivant
 	reste    atomic.Int64 // millisecondes avant le prochain lancer
 	tenu     atomic.Int64 // debut de l'appui en cours (UnixMilli), 0 si relache
+	tenue    atomic.Int32 // touche de l'appui en cours, 0 si c'est le clic
 	compte   atomic.Int64 // lancers
 	souris   atomic.Bool  // shake en cliquant sur le bouton, sinon au clavier
 	retour   atomic.Bool  // revenir tout seul sur Roblox
@@ -75,10 +85,15 @@ func boutons() (bas, haut, vk uintptr) {
 func enfonce(vk uintptr) bool { return call(u32, "GetAsyncKeyState", vk)&0x8000 != 0 }
 
 func relacher() {
-	if tenu.Swap(0) != 0 {
-		_, haut, _ := boutons()
-		call(u32, "mouse_event", haut, 0, 0, 0, 0)
+	if tenu.Swap(0) == 0 {
+		return
 	}
+	if scan := uintptr(tenue.Swap(0)); scan != 0 {
+		call(u32, "keybd_event", call(u32, "MapVirtualKeyW", scan, 3), scan, 2, 0)
+		return
+	}
+	_, haut, _ := boutons()
+	call(u32, "mouse_event", haut, 0, 0, 0, 0)
 }
 
 func touche(scan uintptr) {
@@ -381,9 +396,43 @@ func uneBoucle(m int32) {
 	}
 }
 
+// uneCage maintient E le temps d'ouvrir une cage, puis lache pour passer a la suivante.
+func uneCage() {
+	if !attendre(cages, 0) {
+		return
+	}
+	etape.Store(eCage)
+	tenirTouche(toucheCage, time.Duration(cage.Load())*100*time.Millisecond)
+	attendre(cages, entreCages)
+}
+
+// tenirTouche lache tout de suite si on coupe ou si Roblox passe derriere.
+func tenirTouche(scan uintptr, duree time.Duration) {
+	vk := call(u32, "MapVirtualKeyW", scan, 3)
+	debut, controle := time.Now(), false
+	tenue.Store(int32(scan))
+	tenu.Store(debut.UnixMilli())
+	call(u32, "keybd_event", vk, scan, 0, 0)
+	defer relacher()
+	for {
+		passe := time.Since(debut)
+		if passe >= duree || mode.Load() != cages || fenetreActive() == 0 {
+			return
+		}
+		if !controle && passe > 150*time.Millisecond {
+			controle = true
+			bloque.Store(!enfonce(vk))
+		}
+		time.Sleep(min(duree-passe, 20*time.Millisecond))
+	}
+}
+
 func boucle() {
 	for {
-		if m := mode.Load(); m != arret {
+		if m := mode.Load(); m == cages {
+			uneCage()
+			continue
+		} else if m != arret {
 			uneBoucle(m)
 			continue
 		}
